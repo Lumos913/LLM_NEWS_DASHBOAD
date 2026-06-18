@@ -28,6 +28,7 @@ let hoveredRegion = null;
 let currentData = null;
 
 const TAB_LABELS = ["SNS 브리핑", "현안 정리", "기사 분류"];
+const LOADING_MSG_INTERVAL_MS = 1400; // 로딩 메시지가 바뀌는 주기
 
 // ----- 컬러 팔레트 (신문지/에디토리얼 무드) -----
 const PAPER_BG        = [247, 243, 235];   // 크림/종이 배경
@@ -336,9 +337,15 @@ function drawSidePanel() {
   drawTabs(padX, 82, contentW);
 
   const contentY = 138;
-  if (activeTab === 0) drawBriefingTab(padX, contentY, contentW);
-  else if (activeTab === 1) drawIssuesTab(padX, contentY, contentW);
-  else drawClassifyTab(padX, contentY, contentW);
+  if (currentData.isLoading) {
+    drawLoadingState(padX, contentY, contentW);
+  } else if (activeTab === 0) {
+    drawBriefingTab(padX, contentY, contentW);
+  } else if (activeTab === 1) {
+    drawIssuesTab(padX, contentY, contentW);
+  } else {
+    drawClassifyTab(padX, contentY, contentW);
+  }
 
   pop();
 }
@@ -369,6 +376,36 @@ function drawTabs(x, y, w) {
 
     tabButtons.push({ x: tx, y, w: tabW - 6, h: 30, idx: i });
   }
+}
+
+// API 응답을 기다리는 동안 패널 가운데에 상태 메시지를 번갈아 보여준다.
+function drawLoadingState(x, y, w) {
+  const messages = currentData.loadingMessages && currentData.loadingMessages.length
+    ? currentData.loadingMessages
+    : ["불러오는 중..."];
+  const elapsed = Date.now() - (currentData.loadingStartedAt || Date.now());
+  const idx = Math.floor(elapsed / LOADING_MSG_INTERVAL_MS) % messages.length;
+
+  const centerY = y + (CANVAS_H - y) / 2 - 20;
+
+  noStroke();
+  fill(ACCENT[0], ACCENT[1], ACCENT[2]);
+  for (let i = 0; i < 3; i++) {
+    const phase = millis() / 260 + i * 0.6;
+    const d = 5 + Math.sin(phase) * 2.5;
+    circle(x + w / 2 - 16 + i * 16, centerY - 26, d);
+  }
+
+  textFont(serifFont);
+  fill(INK[0], INK[1], INK[2]);
+  textAlign(CENTER, CENTER);
+  textSize(16);
+  text(messages[idx], x + w / 2, centerY + 4);
+
+  textFont(sansFont);
+  fill(INK_SOFT[0], INK_SOFT[1], INK_SOFT[2]);
+  textSize(10.5);
+  text("잠시만 기다려 주세요", x + w / 2, centerY + 30);
 }
 
 function drawBriefingTab(x, y, w) {
@@ -418,6 +455,15 @@ function drawClassifyTab(x, y, w) {
 
   articleHitboxes = [];
 
+  if (currentData.classifiedArticles.length === 0) {
+    textFont(sansFont);
+    fill(INK_SOFT[0], INK_SOFT[1], INK_SOFT[2]);
+    textAlign(CENTER, TOP);
+    textSize(12.5);
+    text(currentData.classifyEmptyNote || "분류된 기사가 없습니다.", x + w / 2, y + 80);
+    return;
+  }
+
   let cy = y + 42;
   for (const cat of CATEGORIES) {
     const articles = currentData.classifiedArticles.filter((a) => a.category === cat);
@@ -442,7 +488,7 @@ function drawClassifyTab(x, y, w) {
     cy += 24;
 
     for (const art of articles) {
-      const boxH = 42;
+      const boxH = 64;
       const isHover = mx() > x && mx() < x + w && my() > cy && my() < cy + boxH;
 
       noStroke();
@@ -456,26 +502,41 @@ function drawClassifyTab(x, y, w) {
       fill(col[0], col[1], col[2]);
       rect(x, cy, 3, boxH, 1);
 
+      // 제목 (1줄) — wrapText로 줄바꿈 폭을 미리 계산해서 한 줄씩 그린다.
+      // (p5 text()의 자동 줄바꿈 박스 인자(w,h)가 이 화면에서 텍스트를 그리지 않는
+      //  문제가 있어, 이 코드베이스에 이미 있는 wrapText 방식으로 통일했다)
+      const titleLines = wrapText(art.title || "", w - 36, 13, serifFont);
       fill(isHover ? ACCENT_DARK[0] : INK[0], isHover ? ACCENT_DARK[1] : INK[1], isHover ? ACCENT_DARK[2] : INK[2]);
       textFont(serifFont);
-      textAlign(LEFT, TOP);
       textSize(13);
-      text(art.title, x + 14, cy + 8, w - 90, 22);
+      textAlign(LEFT, TOP);
+      text(titleLines[0] || "", x + 14, cy + 8);
+
+      if (art.summary) {
+        const summaryLines = wrapText(art.summary, w - 28, 10.5, sansFont).slice(0, 2);
+        fill(INK_SOFT[0], INK_SOFT[1], INK_SOFT[2]);
+        textFont(sansFont);
+        textSize(10.5);
+        textAlign(LEFT, TOP);
+        for (let i = 0; i < summaryLines.length; i++) {
+          text(summaryLines[i], x + 14, cy + 28 + i * 13);
+        }
+      }
 
       fill(isHover ? ACCENT[0] : 175, isHover ? ACCENT[1] : 175, isHover ? ACCENT[2] : 175);
       textFont(sansFont);
       textAlign(RIGHT, TOP);
       textSize(12);
-      text("↗", x + w - 12, cy + 9);
+      text("↗", x + w - 12, cy + 8);
 
       fill(INK_SOFT[0], INK_SOFT[1], INK_SOFT[2]);
       textSize(10);
-      textAlign(RIGHT, TOP);
-      text(art.source + " · " + art.time, x + w - 26, cy + 27);
+      textAlign(RIGHT, BOTTOM);
+      text(art.source + " · " + art.time, x + w - 14, cy + boxH - 8);
 
       articleHitboxes.push({ x, y: cy, w, h: boxH, url: art.url });
 
-      cy += 50;
+      cy += boxH + 8;
     }
     cy += 8;
   }

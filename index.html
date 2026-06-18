@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   실행 방법: 이 파일과 같은 폴더에 다음이 모두 있어야 합니다.
-    - map_data.js, data.js, sketch.js
+    - secret.js (config.apiKey 정의), map_data.js, data.js, sketch.js
     - assets/header_strip_muted.jpg (지도 패널 상단 일러스트)
   파일을 그대로 더블클릭하면 브라우저 보안 정책상 로컬 이미지 로드가 막힐 수 있으니,
   VSCode의 Live Server 확장이나 `python3 -m http.server` 같은 간단한 로컬 서버로 열어주세요.
@@ -30,6 +30,7 @@
   </style>
 </head>
 <body>
+  <script src="secret.js"></script>
   <script src="map_data.js"></script>
   <script src="data.js"></script>
   <script src="sketch.js"></script>
